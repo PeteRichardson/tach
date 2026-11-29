@@ -212,8 +212,9 @@ lines per second, `gpu_active_ratio` changes about 6.5 times per second, `host_s
 language is not the limit. Full table in Mac-side sources below.
 
 **Per-core CPU** ([ADR-0008](adr/0008-the-cpu-row-shows-one-bar-per-core.md)): `cores` is one hex
-byte for each core's busy percent, the fastest cluster type first, and `nsuper` counts that type.
-Both come with `cpu` and are optional. The CPU row draws them as core bars.
+byte for each core's busy percent, in kernel order, and `super` is one hex byte per core, 0x01
+for a super core and 0x00 for a performance core, in the same order. Both come with `cpu` and are
+optional. The CPU row draws them as core bars.
 
 `host_statistics64` keeps the Activity Monitor memory formula and adds min/max/last sub-samples per
 reply, so short memory spikes survive a compressed chart column (issue #9).
@@ -301,7 +302,7 @@ format both follow from these.
 | Sampling | ~8 Hz from macmon, native calls far faster, time-placed regardless | ADR-0002 |
 | Retention nudge | 1 px every 5 min, 4 diagonal positions, as one whole-layer scroll (Q39) | free on the controller |
 | Sender language | Keep Python 3 + pyserial (Q38) | measured 26.5 Hz against a 30 Hz request; Python was never the limit |
-| Wire keys | `pull, v, t, hz, cpu, tc, gpu, tg, mem, mem_lo, mem_hi, tm, mem_total, ok` (Q36), plus optional `cores, nsuper` (#46) | unknown keys ignored, as v1 promises; `pull` echoes the request so a late reply is not taken for this one |
+| Wire keys | `pull, v, t, hz, cpu, tc, gpu, tg, mem, mem_lo, mem_hi, tm, mem_total, ok` (Q36), plus optional `cores, super` (#46) | unknown keys ignored, as v1 promises; `pull` echoes the request so a late reply is not taken for this one |
 | Issue triage | Deferred until the new device boots; PyPortal-only issues close as superseded (Q40) | avoids closing issues against hardware still in service |
 | v1 archive | CircuitPython code deleted at retirement (2026-11-20), not moved to `legacy/` (Q40) | git keeps the source; the repo root carries only v2 |
 

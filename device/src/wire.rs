@@ -11,7 +11,7 @@ pub const VERSION: u32 = 2;
 /// The most cores a reply can carry. The Mac Studio this was built for has 36.
 pub const MAX_CORES: usize = 64;
 
-/// Busy percent of each core, 0 to 100, in the order the Mac sent them: the super cores first.
+/// Busy percent of each core, 0 to 100, in kernel order: slot i is kernel core i.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cores {
     pct: [u8; MAX_CORES],
@@ -38,6 +38,33 @@ impl Cores {
     }
 }
 
+/// Which cores are super cores, in the same kernel order as `Cores`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SuperFlags {
+    flags: [bool; MAX_CORES],
+    n: u8,
+}
+
+impl SuperFlags {
+    /// One byte of hex per core: nonzero for a super core, zero for a performance core. None if
+    /// the text is not whole bytes of hex, or has more than MAX_CORES of them.
+    fn from_hex(hex: &[u8]) -> Option<SuperFlags> {
+        if hex.len() % 2 != 0 || hex.len() > 2 * MAX_CORES {
+            return None;
+        }
+        let digit = |c: u8| (c as char).to_digit(16);
+        let mut flags = [false; MAX_CORES];
+        for (flag, pair) in flags.iter_mut().zip(hex.chunks(2)) {
+            *flag = (digit(pair[0])? * 16 + digit(pair[1])?) != 0;
+        }
+        Some(SuperFlags { flags, n: (hex.len() / 2) as u8 })
+    }
+
+    pub fn is_super(&self, i: usize) -> bool {
+        i < self.n as usize && self.flags[i]
+    }
+}
+
 /// One reply. Every field is optional: the Mac leaves out a value it does not know.
 /// Stamps (`t`, `tc`, `tg`, `tm`) are Mac monotonic milliseconds.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -49,9 +76,10 @@ pub struct Reply {
     /// CPU busy percent, and when it was read.
     pub cpu: Option<f32>,
     pub tc: Option<u64>,
-    /// Busy percent of each core, read at `tc`, and how many of them are super cores.
+    /// Busy percent of each core, read at `tc`, in kernel order.
     pub cores: Option<Cores>,
-    pub nsuper: Option<u32>,
+    /// Per core, which of them are super cores: the same kernel order as `cores`.
+    pub super_flags: Option<SuperFlags>,
     /// GPU busy percent, and when macmon reported it.
     pub gpu: Option<f32>,
     pub tg: Option<u64>,
@@ -109,6 +137,7 @@ impl Reply {
             match (key, value) {
                 (b"ok", Value::Bool(b)) => self.ok = Some(b),
                 (b"cores", Value::Str(hex)) => self.cores = Cores::from_hex(hex),
+                (b"super", Value::Str(hex)) => self.super_flags = SuperFlags::from_hex(hex),
                 _ => {}
             }
             return;
@@ -119,7 +148,6 @@ impl Reply {
             b"t" => self.t = n.parse().ok(),
             b"cpu" => self.cpu = n.parse().ok(),
             b"tc" => self.tc = n.parse().ok(),
-            b"nsuper" => self.nsuper = n.parse().ok(),
             b"gpu" => self.gpu = n.parse().ok(),
             b"tg" => self.tg = n.parse().ok(),
             b"mem" => self.mem = n.parse().ok(),
@@ -216,10 +244,28 @@ mod tests {
 
     #[test]
     fn reads_per_core_percents_from_hex() {
-        let r = parse(br#"{"cores":"00320a64ff","nsuper":2}"#).unwrap();
+        let r = parse(br#"{"cores":"00320a64ff","super":"0100010000"}"#).unwrap();
         let c = r.cores.unwrap();
         assert_eq!(c.percents(), &[0, 50, 10, 100, 100], "past 100 clamps to 100");
-        assert_eq!(r.nsuper, Some(2));
+        let s = r.super_flags.unwrap();
+        assert!(s.is_super(0));
+        assert!(!s.is_super(1));
+        assert!(s.is_super(2));
+        assert!(!s.is_super(3));
+        assert!(!s.is_super(4));
+        assert!(!s.is_super(5), "past the end is not a super core");
+    }
+
+    #[test]
+    fn bad_super_hex_is_missing() {
+        for line in [&br#"{"super":"0"}"#[..], br#"{"super":"zz"}"#, br#"{"super":7}"#] {
+            assert_eq!(parse(line).unwrap().super_flags, None, "{:?}", core::str::from_utf8(line));
+        }
+        let long = [b'0'; 2 * MAX_CORES + 2];
+        let mut line = b"{\"super\":\"".to_vec();
+        line.extend_from_slice(&long);
+        line.extend_from_slice(b"\"}");
+        assert_eq!(parse(&line).unwrap().super_flags, None, "more flags than the firmware keeps");
     }
 
     #[test]

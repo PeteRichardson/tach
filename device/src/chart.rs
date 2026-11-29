@@ -72,14 +72,15 @@ const NO_BAR: Bar = Bar { level: 0.0, peak: 0.0, at: 0 };
 pub struct Bars {
     bars: [Bar; MAX_CORES],
     n: u8,
-    nsuper: u8,
+    /// Per core, whether it is a super core: kernel order, the same as the bars.
+    super_flags: [bool; MAX_CORES],
     /// Mac time of the newest core sample.
     t: Option<u64>,
 }
 
 impl Bars {
     pub const fn new() -> Self {
-        Self { bars: [NO_BAR; MAX_CORES], n: 0, nsuper: 0, t: None }
+        Self { bars: [NO_BAR; MAX_CORES], n: 0, super_flags: [false; MAX_CORES], t: None }
     }
 
     /// Take the core values of one reply. A sample at the same stamp as the last is a repeat.
@@ -91,7 +92,12 @@ impl Bars {
             *self = Self::new();
             self.n = pct.len() as u8;
         }
-        self.nsuper = r.nsuper.unwrap_or(0).min(self.n as u32) as u8;
+        self.super_flags = [false; MAX_CORES];
+        if let Some(flags) = &r.super_flags {
+            for i in 0..self.n as usize {
+                self.super_flags[i] = flags.is_super(i);
+            }
+        }
         let k = match self.t {
             None => 1.0,
             Some(last) if t <= last => return,
@@ -112,9 +118,9 @@ impl Bars {
         self.n as usize
     }
 
-    /// How many of the bars, from the left, are super cores.
-    pub fn supers(&self) -> usize {
-        self.nsuper as usize
+    /// Whether bar `i` is a super core.
+    pub fn is_super(&self, i: usize) -> bool {
+        i < self.n as usize && self.super_flags[i]
     }
 
     /// The smoothed level of bar `i`, in percent.
@@ -174,8 +180,9 @@ impl BarsView {
         }
     }
 
-    /// Draw `bars` in `row`'s plot at Mac time `now`. They fill the plot's width, the super cores
-    /// first. A bar is lit up to its level, and one more segment shows its peak.
+    /// Draw `bars` in `row`'s plot at Mac time `now`. They fill the plot's width in kernel order,
+    /// the super cores brighter than the performance cores. A bar is lit up to its level, and one
+    /// more segment shows its peak.
     pub fn draw(&mut self, bars: &Bars, row: &Row, now: u64, mut op: impl FnMut(Op)) {
         let (left, top, w, h) = row.plot();
         let n = segs(row);
@@ -201,7 +208,7 @@ impl BarsView {
             if changed & ((1 << n) - 1) == 0 {
                 continue;
             }
-            let kind = (i >= bars.supers()) as u8;
+            let kind = if bars.is_super(i) { 0 } else { 1 };
             let (x0, x1) = (i * w as usize / cores, (i + 1) * w as usize / cores);
             let (x, bar_w) = (left as i32 + x0 as i32, (x1 - x0) as u16 - 1);
             for s in (0..n).filter(|s| changed & (1 << s) != 0) {
@@ -780,8 +787,15 @@ mod tests {
     }
 
     fn reply(t: u64, cores: &[u8]) -> Reply {
+        // The first bar is a super core, the rest performance cores.
+        let flags: Vec<bool> = cores.iter().enumerate().map(|(i, _)| i == 0).collect();
+        reply_flags(t, cores, &flags)
+    }
+
+    fn reply_flags(t: u64, cores: &[u8], flags: &[bool]) -> Reply {
         let hex: String = cores.iter().map(|c| format!("{c:02x}")).collect();
-        crate::wire::parse(format!(r#"{{"tc":{t},"cores":"{hex}","nsuper":1}}"#).as_bytes()).unwrap()
+        let super_hex: String = flags.iter().map(|&f| if f { "01" } else { "00" }).collect();
+        crate::wire::parse(format!(r#"{{"tc":{t},"cores":"{hex}","super":"{super_hex}"}}"#).as_bytes()).unwrap()
     }
 
     #[test]
@@ -794,7 +808,7 @@ mod tests {
         assert!((v - 63.2).abs() < 0.5, "{v}");
         bars.take(&reply(2000, &[100, 0]));
         assert!(bars.level(0) > 99.0);
-        assert_eq!((bars.len(), bars.supers()), (2, 1));
+        assert!(bars.is_super(0) && !bars.is_super(1));
     }
 
     #[test]
@@ -817,6 +831,14 @@ mod tests {
         assert_eq!(bars.peak(0, 2000), 90.0 - 42.0, "1.4 s of fall at 30 %/s");
         bars.take(&reply(2100, &[70]));
         assert_eq!(bars.peak(0, 2100 + HOLD_MS), 70.0);
+    }
+
+    #[test]
+    fn a_bar_is_a_super_core_by_its_flag_not_its_position() {
+        let mut bars = Bars::new();
+        bars.take(&reply_flags(0, &[80, 80], &[false, true]));
+        assert!(!bars.is_super(0), "a super flag in the second bar, not the first");
+        assert!(bars.is_super(1));
     }
 
     #[test]

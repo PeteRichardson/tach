@@ -183,10 +183,12 @@ class CpuTicks:
         self.task = self.libc.mach_task_self()
         self.prev = None
         self.percent = None
-        # Busy percent of each core, in `order`: kernel core numbers, fastest cluster first.
-        # None keeps the kernel's order.
-        self.order = None
+        # Busy percent of each core, in kernel order: slot i is kernel core i.
         self.cores = None
+        # True per core, in kernel order: the super cores are the fastest cluster type.
+        # None when ioreg gave no cluster types: the device then shows every bar as a
+        # performance core.
+        self.super_flags = None
 
     def ticks(self):
         """Return [(busy, idle), ...] tick counts since boot, one pair per core."""
@@ -230,22 +232,20 @@ class CpuTicks:
 
     def read_cores(self, deltas):
         """Each core's busy percent from its (busy, idle) deltas. A core with no tick keeps its value."""
-        order = self.order or range(len(deltas))
-        cores = self.cores or [0.0] * len(order)
-        for slot, core in enumerate(order):
-            busy, idle = deltas[core]
+        cores = self.cores or [0.0] * len(deltas)
+        for core, (busy, idle) in enumerate(deltas):
             if busy + idle:
-                cores[slot] = 100.0 * busy / (busy + idle)
+                cores[core] = 100.0 * busy / (busy + idle)
         self.cores = cores
 
 
-def core_order(ioreg):
-    """Return (kernel core numbers with the fastest cluster type first, how many of that type).
+def core_super_flags(ioreg):
+    """Return [is_super, ...] per kernel core, in kernel order. None when the text has no cluster types.
 
     `ioreg` is the text of `ioreg -l -p IODeviceTree -r -n cpus`. Each core has a
     "cluster-type": P, then M, then E, fastest first. On the M5 Ultra, P is the
-    super cores and M the performance cores (sysctl hw.perflevel0 and 1). None
-    and 0 when the text has no cluster types.
+    super cores and M the performance cores (sysctl hw.perflevel0 and 1). The super cores are the
+    fastest cluster type in the text: on the M5 Ultra numbers 12-17 and 30-35.
     """
     kinds = {}
     core = kind = None
@@ -259,21 +259,20 @@ def core_order(ioreg):
         if core is not None and kind is not None:
             kinds[core] = kind
     if not kinds:
-        return None, 0
+        return None
     rank = {"P": 0, "M": 1, "E": 2}
-    order = sorted(kinds, key=lambda c: (rank.get(kinds[c], 3), c))
-    first = kinds[order[0]]
-    return order, sum(1 for k in kinds.values() if k == first)
+    fastest = min(kinds.values(), key=lambda k: rank.get(k, 3))
+    return [kinds.get(i, "") == fastest for i in range(max(kinds) + 1)]
 
 
 def read_core_order():
-    """core_order() of this Mac. (None, 0) if ioreg fails."""
+    """core_super_flags() of this Mac. None if ioreg fails."""
     try:
         out = subprocess.run(["ioreg", "-l", "-p", "IODeviceTree", "-r", "-n", "cpus"],
                              capture_output=True, text=True, timeout=5, check=True).stdout
     except (OSError, subprocess.SubprocessError):
-        return None, 0
-    return core_order(out)
+        return None
+    return core_super_flags(out)
 
 
 # --- CPU and GPU from macmon -------------------------------------------------
@@ -495,14 +494,16 @@ def parse_pull(line):
     return seq
 
 
-def build_reply(seq, t, cpu, tc, gpu_sample, mem_window, mem_total, cores=None, nsuper=0):
+def build_reply(seq, t, cpu, tc, gpu_sample, mem_window, mem_total, cores=None, super_flags=None):
     """One reply line for pull `seq` (docs/device-v2.md, "Wire").
 
     `pull` echoes the request. `t`, `tc`, `tg` and `tm` are Mac monotonic ms:
     when the reply was built, and when each value was read. A value that is
     unknown is left out, not sent as zero. `ok` is false when macmon is stale.
-    `cores` is each core's busy percent, read with `cpu`: one hex byte each,
-    the first `nsuper` of them super cores.
+    `cores` is each core's busy percent, read with `cpu`: one hex byte each, in
+    kernel order. `super_flags` says which of them are super cores: one hex byte
+    each (0x01 or 0x00), the same order. None sends no `super` key, and the device then shows every
+    bar as a performance core.
     """
     msg = {"pull": seq, "v": PROTOCOL_VERSION, "t": t, "hz": round(1000 / PULL_MACMON_INTERVAL_MS, 1)}
     if cpu is not None:
@@ -510,7 +511,10 @@ def build_reply(seq, t, cpu, tc, gpu_sample, mem_window, mem_total, cores=None, 
         msg["tc"] = tc
         if cores:
             msg["cores"] = "".join(f"{round(p):02x}" for p in cores)
-            msg["nsuper"] = nsuper
+            if super_flags:
+                flags = list(super_flags)[:len(cores)]
+                flags += [False] * (len(cores) - len(flags))
+                msg["super"] = "".join(f"{1 if f else 0:02x}" for f in flags)
     if gpu_sample is not None:
         msg["gpu"] = round(gpu_sample[0], 1)
         msg["tg"] = gpu_sample[1]
@@ -533,19 +537,19 @@ class PullServer(threading.Thread):
         self.memory = memory
         self.macmon = macmon
         self.cpu_ticks = CpuTicks()
-        self.cpu_ticks.order, self.nsuper = read_core_order()
+        self.cpu_ticks.super_flags = read_core_order()
 
     def run(self):
         while True:
             port = find_tach_port()
             if port is not None:
                 self.macmon.set_interval(PULL_MACMON_INTERVAL_MS)
-                serve_pulls(port, self.memory, self.macmon, self.cpu_ticks, self.nsuper)
+                serve_pulls(port, self.memory, self.macmon, self.cpu_ticks)
                 self.macmon.set_interval(int(SEND_INTERVAL_S * 1000))
             time.sleep(RETRY_S)
 
 
-def serve_pulls(port, memory, macmon, cpu_ticks, nsuper):
+def serve_pulls(port, memory, macmon, cpu_ticks):
     """Answer pulls from the v2 device until it disconnects."""
     import serial
 
@@ -569,7 +573,7 @@ def serve_pulls(port, memory, macmon, cpu_ticks, nsuper):
             cpu = cpu_ticks.read()
             tc = now_ms()
             reply = build_reply(seqs[-1], now_ms(), cpu, tc, macmon.gpu_sample(), mem.take(), memory.total_gb,
-                                cpu_ticks.cores, nsuper)
+                                cpu_ticks.cores, cpu_ticks.super_flags)
             conn.write(reply.encode("utf-8"))
     except (serial.SerialException, OSError) as e:
         log("disconnected:", e)
