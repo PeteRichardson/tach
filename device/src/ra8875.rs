@@ -44,9 +44,9 @@ pub const CHIP_ID: u8 = 0x75;
 
 /// Row colours, 24-bit RGB, top to bottom: the v1 CPU, GPU and MEM colours (v1's METRICS).
 const ROW_RGB: [u32; 3] = [0x40C0FF, 0x60FF60, 0xFFB040];
-/// Core bar colours, by `Ink::Led` kind: super cores in the CPU row's cyan, performance cores
-/// in violet. The bar's gradient goes up through yellow to red.
-const CORE_RGB: [u32; 2] = [0x40C0FF, 0x9678FF];
+/// Core bar colours, by `Ink::Led` kind: super cores in a brighter cyan than the CPU row's own
+/// cyan, performance cores in violet. The bar's gradient goes up through yellow to red.
+const CORE_RGB: [u32; 2] = [0x5AD8FF, 0x9678FF];
 const LED_YELLOW: u32 = 0xFFDC28;
 const LED_RED: u32 = 0xFF281E;
 

@@ -6,9 +6,9 @@ analyser. The GPU and memory rows keep their curves. Issue #46.
 
 - The bars fill the plot's width in kernel order: slot 0 is kernel core 0, so the M5 Ultra shows
   performance cores 0–11, super cores 12–17, performance cores 18–29 and super cores 30–35 in
-  order. The super cores are the fastest cluster type, in the CPU row's cyan; the performance
-  cores are in violet. Every core has the same full height, and every bar is red at its core's
-  own 100 %.
+  order. The super cores are the fastest cluster type, in a brighter cyan than the CPU row's
+  own; the performance cores are in violet. Every core has the same full height, and every bar is
+  red at its core's own 100 %.
 - The level is a 100 ms EMA of the core's busy percent. The peak takes the raw value, so a spike
   shorter than the EMA still shows. It holds for 600 ms, then falls at 30 % per second until it
   meets the level.
