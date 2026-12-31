@@ -7,6 +7,7 @@ final class TachView: NSView {
     private var ticks = 0
 
     override var isOpaque: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { true }  // the default is false for an opaque view
 
     // The view gives its layer a bitmap, and has no `draw(_:)`. AppKit renders `draw(_:)` with
     // Metal, which used 355 MB of graphics buffers for this small view.
@@ -50,24 +51,19 @@ final class TachView: NSView {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private var window: NSWindow!
+    private var window: ChartWindow!
     private var activity: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
         let view = TachView()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 272),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable],
-                          backing: .buffered, defer: false)
-        window.title = "Tach"
-        window.isReleasedWhenClosed = false
+        window = ChartWindow()
         window.appearance = NSAppearance(named: .darkAqua)
-        window.titlebarAppearsTransparent = true
         window.backgroundColor = .black
         window.contentMinSize = NSSize(width: 200, height: 120)
         // A small margin, so that the round corners of the window do not cut the frames.
         let content = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 272))
-        view.frame = NSRect(x: 0, y: 6, width: 474, height: 266)
+        view.frame = NSRect(x: 6, y: 6, width: 468, height: 266)
         view.autoresizingMask = [.width, .height]
         content.addSubview(view)
         window.contentView = content
@@ -103,6 +99,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"),
                 NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"),
                 NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""),
+                .separator(),
+                NSMenuItem(title: "Keep on Top", action: #selector(ChartWindow.toggleKeepOnTop(_:)), keyEquivalent: ""),
             ]),
         ]
         return main

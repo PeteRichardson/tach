@@ -13,6 +13,14 @@ make test
 You need Xcode and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
 The build signs with the team in `project.yml`.
 
+## The window
+
+The window has no title bar. Drag it at any point, and resize it at its edges. To close, minimize
+or zoom it, use the **Window** menu.
+
+**Window > Keep on Top** keeps the charts above the windows of other apps, on every Space and over
+full-screen apps. The app keeps the setting after you quit.
+
 ## Data
 
 | Row | Source |

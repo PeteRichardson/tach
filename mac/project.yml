@@ -31,7 +31,7 @@ targets:
   TachTests:
     type: bundle.unit-test
     platform: macOS
-    sources: [Tests, Shared]
+    sources: [Tests, Shared, App/ChartWindow.swift]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.peterichardson.tach.tests
