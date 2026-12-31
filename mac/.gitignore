@@ -1,0 +1,4 @@
+*.xcodeproj/
+build/
+# Written by XcodeGen from the `info` properties in project.yml.
+*/Info.plist
