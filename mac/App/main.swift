@@ -7,7 +7,6 @@ final class TachView: NSView {
     private var ticks = 0
 
     override var isOpaque: Bool { true }
-    override var mouseDownCanMoveWindow: Bool { true }  // the default is false for an opaque view
 
     // The view gives its layer a bitmap, and has no `draw(_:)`. AppKit renders `draw(_:)` with
     // Metal, which used 355 MB of graphics buffers for this small view.
