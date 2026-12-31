@@ -77,14 +77,30 @@ local function push(b, sample)
   push_cores(c, sample)
 end
 
--- The highest known value of each column, newest on the right. One column is `per` samples.
--- Columns start at fixed sample numbers, so a column does not change its value as it moves.
-local function columns(h, n, width, per)
-  local out, newest = {}, math.floor(n / per)
+-- The time axis of the memory row, as in the Mac app: the last KEEP samples in `width` columns. The
+-- right edge moves one column for each sample, and further left each column covers more samples.
+-- The result gives the age, in samples, at the right edge of a column that is `back` from the right.
+local function compressed(width)
+  if width >= KEEP then return function(back) return back end end
+  -- Find the bend where the left edge is at KEEP: bend * (e^(width / bend) - 1) = KEEP.
+  local lo, hi = width / 500, width * 10000
+  for _ = 1, 60 do
+    local bend = (lo + hi) / 2
+    if bend * (math.exp(width / bend) - 1) > KEEP then lo = bend else hi = bend end
+  end
+  return function(back) return math.floor(hi * (math.exp(back / hi) - 1) + 0.5) end
+end
+
+-- The highest known value of each column, newest on the right. Without `age`, one column is one
+-- sample.
+local function columns(h, n, width, age)
+  local out = {}
   for col = 1, width do
-    local first = (newest - width + col) * per
+    local back = width - col
+    local newest, oldest = n - back, n - back
+    if age then newest, oldest = n - age(back), n - age(back + 1) + 1 end
     local top
-    for i = first, first + per - 1 do
+    for i = oldest, newest do
       local v = h[i]
       if v and (not top or v > top) then top = v end
     end
@@ -171,8 +187,7 @@ local function draw_row(b, frame, row, y, height)
   if row.cores and #c.cores > 0 and width >= #c.cores then
     core_bars(frame, x, y, width, h, c.cores)
   elseif width >= MIN_CHART_W then
-    local per = row.memory and math.ceil(KEEP / width) or 1
-    local cols = columns(c.history[row.key], c.n, width, per)
+    local cols = columns(c.history[row.key], c.n, width, row.memory and compressed(width))
     if row.memory then lo, hi = mem_range(cols) end
     chart(frame, x, y, width, h, cols, lo, hi, colour.text)
   end
