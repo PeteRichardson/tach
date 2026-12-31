@@ -16,7 +16,11 @@ targets:
   Tach:
     type: application
     platform: macOS
-    sources: [App, Shared]
+    sources:
+      - App
+      - Shared
+      - path: ../rex/tach.lua
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:

@@ -21,6 +21,44 @@ or zoom it, use the **Window** menu.
 **Window > Keep on Top** keeps the charts above the windows of other apps, on every Space and over
 full-screen apps. The app keeps the setting after you quit.
 
+## The Rex block
+
+The app also has a block for the [Rex](https://www.superlogical.com/rex) terminal, which shows the
+same data in a pane. It needs Rex server 1.1.0-preview.2 or later, and Tach in `/Applications`.
+Install it one time:
+
+```sh
+ln -s /Applications/Tach.app/Contents/Resources/tach.lua ~/.config/rex/tach.lua
+```
+
+Then add this line to `~/.config/rex/init.lua`:
+
+```lua
+rex.plugin{ name = "tach", module = "tach" }
+```
+
+To open the block below the current pane:
+
+```sh
+rex block new --split=below com.peterichardson.tach.meter
+```
+
+A new version of the app also updates the block, because the file is a link. The plugin API of Rex
+is not documented yet, and it can change.
+
+## Data on stdout
+
+`/Applications/Tach.app/Contents/MacOS/Tach --stdout` opens no window. It writes two JSON lines each
+second, and stops when the reader closes the pipe:
+
+```json
+{"cpu":12.3,"gpu":7.0,"mem":21.46,"mem_total":64.00,"cores":"003264","super":"010000"}
+```
+
+`cpu` and `gpu` are percent, and `mem` is the peak of the interval in GB. `cores` (percent) and
+`super` (01 for a super core) have one hex byte for each core, in kernel order. An unknown value has
+no key.
+
 ## Data
 
 | Row | Source |
