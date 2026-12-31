@@ -1,5 +1,5 @@
--- Tach block: live CPU, GPU and memory from `Tach --stdout`, with level bars,
--- one bar for each CPU core, and history charts, like the Tach device.
+-- Tach block: live CPU, GPU and memory from `Tach --stdout`, with
+-- one bar for each CPU core, and history charts for GPU and memory, like the Tach device.
 -- The Tach app has this file in its Resources folder. See mac/README.md to install it.
 -- The rex.block_type API is not documented yet (Rex server 1.1.0-preview.2).
 
@@ -12,9 +12,11 @@ local KEEP = 600        -- samples in the history: 5 minutes at 2 samples each s
 local SLOT = 10         -- width of the number slot on the left
 local MIN_CHART_W = 8   -- a narrower chart is not drawn
 local MIN_MEM_SPAN = 1  -- GB: the smallest range of the memory axis
-local CORE_GAP = 2      -- empty columns between the core bars and the CPU history
--- The peak marker of a core stays for one more sample, then falls: 30 % each second, as on the device.
-local PEAK_HOLD, PEAK_FALL = 1, 15
+-- The core bars move between samples, as on the device: the level follows the sample with a time
+-- constant of 100 ms, and the peak marker holds for 600 ms, then falls 30 % each second.
+local TICK_S = 0.1
+local LEVEL_STEP = 1 - math.exp(-TICK_S / 0.1)
+local PEAK_HOLD, PEAK_FALL = 6, 30 * TICK_S  -- ticks, and percent for each tick
 local HOT, WARM = 90, 70  -- percent: the top of a core bar is red or yellow from here
 
 local S = rex.tui.style
@@ -23,7 +25,6 @@ local dim, bad = S{ dim = true }, S{ fg = "red" }
 local function colours(fg) return { text = S{ fg = fg }, bold = S{ fg = fg, bold = true } } end
 
 local UP = { "▁", "▂", "▃", "▄", "▅", "▆", "▇", "█" }
-local ACROSS = { "▏", "▎", "▍", "▌", "▋", "▊", "▉", "█" }
 
 -- As on the device: cyan for the super cores, violet for the performance cores.
 local SUPER, PERFORMANCE = S{ fg = "cyan" }, S{ fg = "magenta" }
@@ -36,18 +37,31 @@ local function hex_bytes(text)
   return out
 end
 
--- Update the level, type and peak of each core from sample number n.
-local function push_cores(c, sample, n)
-  local levels, supers = hex_bytes(sample.cores), hex_bytes(sample.super)
+-- Give each core its new sample. The peak goes up at once; `move_cores` does the remainder.
+local function push_cores(c, sample)
+  local raws, supers = hex_bytes(sample.cores), hex_bytes(sample.super)
   local old = c.cores or {}
   c.cores = {}
-  for i, level in ipairs(levels) do
-    local was = #old == #levels and old[i] or { peak = 0, at = n }
-    local peak, at = was.peak, was.at
-    if n - at > PEAK_HOLD then peak = peak - PEAK_FALL end
-    if level >= peak then peak, at = level, n end
-    c.cores[i] = { level = level, peak = peak, at = at, super = supers[i] == 1 }
+  for i, raw in ipairs(raws) do
+    local core = #old == #raws and old[i] or { level = raw, peak = 0, held = 0 }
+    core.raw, core.super = raw, supers[i] == 1
+    if raw >= core.peak then core.peak, core.held = raw, 0 end
+    c.cores[i] = core
   end
+end
+
+-- Move the levels and the peaks by one tick. Return true if a core changed.
+local function move_cores(cores)
+  local moved = false
+  for _, core in ipairs(cores or {}) do
+    local level, peak = core.level, core.peak
+    core.level = level + (core.raw - level) * LEVEL_STEP
+    if math.abs(core.raw - core.level) < 0.5 then core.level = core.raw end
+    core.held = core.held + 1
+    if core.held > PEAK_HOLD then core.peak = math.max(peak - PEAK_FALL, core.level) end
+    moved = moved or core.level ~= level or core.peak ~= peak
+  end
+  return moved
 end
 
 -- History: h[i] is sample number i, for the last KEEP samples. `false` is an unknown value.
@@ -60,7 +74,7 @@ local function push(b, sample)
     h[n] = sample[key] or false
     h[n - KEEP] = nil
   end
-  push_cores(c, sample, n)
+  push_cores(c, sample)
 end
 
 -- The highest known value of each column, newest on the right. One column is `per` samples.
@@ -97,10 +111,11 @@ local function chart(frame, x, y, width, height, cols, lo, hi, style)
   end
 end
 
--- One bar for each core, `bar` columns wide, with a gap when a bar has two or more columns.
-local function core_bars(frame, x, y, height, cores, bar)
-  local ink = math.max(bar - 1, 1)
-  local gap = string.rep(" ", bar - ink)
+-- One bar for each core, in the full width. All bars have the same width; the gaps can differ by
+-- one column.
+local function core_bars(frame, x, y, width, height, cores)
+  local step = width / #cores
+  local ink = math.max(math.floor(step) - 1, 1)
   for row = 1, height do
     local below = (height - row) * 8
     local spans = {}
@@ -116,17 +131,11 @@ local function core_bars(frame, x, y, height, cores, bar)
       end
       if row == 1 and value >= HOT then style = HOT_STYLE
       elseif row == 1 and value >= WARM then style = WARM_STYLE end
-      spans[#spans + 1] = style(string.rep(cell, ink) .. gap)
+      local cols = math.floor(i * step) - math.floor((i - 1) * step)
+      spans[i] = style(string.rep(cell, ink) .. string.rep(" ", cols - ink))
     end
     frame:print(x, y + row - 1, unpack(spans))
   end
-end
-
-local function level(frame, x, y, width, part, style)
-  local eighths = math.floor(math.min(math.max(part, 0), 1) * width * 8 + 0.5)
-  local full, rest = math.floor(eighths / 8), eighths % 8
-  local on = string.rep("█", full) .. (rest > 0 and ACROSS[rest] or "")
-  frame:print(x, y, style(on), dim(string.rep("░", width - full - (rest > 0 and 1 or 0))))
 end
 
 -- The memory axis zooms to the values on the chart, in whole GB.
@@ -158,14 +167,10 @@ local function draw_row(b, frame, row, y, height)
   local lo, hi = 0, 100
 
   local x, width = SLOT + 3, frame.width - SLOT - 3
+  -- The CPU row gets a history chart only when there is no room, or no data, for the core bars.
   if row.cores and #c.cores > 0 and width >= #c.cores then
-    -- The bars take half of the width at most, and the history gets the remainder.
-    local bar = math.max(math.floor(width / 2 / #c.cores), 1)
-    core_bars(frame, x, y, h, c.cores, bar)
-    local used = bar * #c.cores + CORE_GAP
-    x, width = x + used, width - used
-  end
-  if width >= MIN_CHART_W then
+    core_bars(frame, x, y, width, h, c.cores)
+  elseif width >= MIN_CHART_W then
     local per = row.memory and math.ceil(KEEP / width) or 1
     local cols = columns(c.history[row.key], c.n, width, per)
     if row.memory then lo, hi = mem_range(cols) end
@@ -173,12 +178,8 @@ local function draw_row(b, frame, row, y, height)
   end
 
   frame:print(2, y, colour.text(row.label), colour.bold(string.format("%" .. (SLOT - #row.label) .. "s", text)))
-  if h >= 2 then
-    local full = row.memory and c.sample.mem_total or 100
-    level(frame, 2, y + 1, SLOT, value and full and value / full or 0, colour.text)
-  end
-  if row.memory and h >= 3 and width >= MIN_CHART_W then
-    frame:print(2, y + 2, dim(string.format("%" .. SLOT .. "s", string.format("%d-%dG", lo, hi))))
+  if row.memory and h >= 2 and width >= MIN_CHART_W then
+    frame:print(2, y + 1, dim(string.format("%" .. SLOT .. "s", string.format("%d-%dG", lo, hi))))
   end
 end
 
@@ -212,7 +213,8 @@ local function on_output(b, piece)
 end
 
 -- Rex stops a command when the callback that started it returns. Thus this callback
--- stays in h:wait() for the life of the block, and closing the block stops the command.
+-- stays in its loop for the life of the block, and closing the block stops the command.
+-- The loop also moves the core bars: a b:every timer does not run while this callback runs.
 local function stream(b)
   while true do
     b.cache.partial = ""
@@ -221,8 +223,12 @@ local function stream(b)
       stdout = function(piece) on_output(b, piece) end,
     })
     if h then
-      local r = h:wait()
-      err = "Tach stopped (exit " .. tostring(r and r.code) .. ")"
+      local r
+      repeat
+        r = h:wait(TICK_S)
+        if move_cores(b.cache.cores) then b:redraw() end
+      until r
+      err = "Tach stopped (exit " .. tostring(r.code) .. ")"
     end
     b.cache.error = tostring(err)
     rex.log("tach: " .. b.cache.error)
