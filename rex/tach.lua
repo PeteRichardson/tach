@@ -5,6 +5,8 @@
 
 local COMMAND = { "/Applications/Tach.app/Contents/MacOS/Tach", "--stdout" }
 local RETRY_S = 2
+-- Rex stops a command after 30 seconds if it gets no timeout, and 0 is not permitted.
+local TIMEOUT_S = 365 * 24 * 3600
 
 local KEEP = 600        -- samples in the history: 5 minutes at 2 samples each second
 local SLOT = 10         -- width of the number slot on the left
@@ -214,7 +216,10 @@ end
 local function stream(b)
   while true do
     b.cache.partial = ""
-    local h, err = rex.exec.start(COMMAND, { stdout = function(piece) on_output(b, piece) end })
+    local h, err = rex.exec.start(COMMAND, {
+      timeout = TIMEOUT_S,
+      stdout = function(piece) on_output(b, piece) end,
+    })
     if h then
       local r = h:wait()
       err = "Tach stopped (exit " .. tostring(r and r.code) .. ")"
