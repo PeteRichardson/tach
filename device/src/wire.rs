@@ -1,4 +1,4 @@
-//! The reply line from tach-sender.py, read without an allocator (docs/device-v2.md, "Wire").
+//! The reply line from tachd, read without an allocator (docs/device-v2.md, "Wire").
 //!
 //! The reply is one flat JSON object of numbers and booleans. This reader takes exactly that
 //! shape: no nesting, and a string value is skipped, except `cores`. A key it does not know is skipped too, so the
@@ -80,7 +80,7 @@ pub struct Reply {
     pub cores: Option<Cores>,
     /// Per core, which of them are super cores: the same kernel order as `cores`.
     pub super_flags: Option<SuperFlags>,
-    /// GPU busy percent, and when macmon reported it.
+    /// GPU busy percent, and when it was read.
     pub gpu: Option<f32>,
     pub tg: Option<u64>,
     /// Memory used in GB: the newest read, the low and high since the previous reply, and when
@@ -90,7 +90,7 @@ pub struct Reply {
     pub mem_hi: Option<f32>,
     pub tm: Option<u64>,
     pub mem_total: Option<f32>,
-    /// False when macmon is stale.
+    /// False when the GPU value is unknown or stale.
     pub ok: Option<bool>,
 }
 
@@ -229,7 +229,7 @@ impl<'a> Scan<'a> {
 mod tests {
     use super::*;
 
-    /// A real line from tach-sender.py's build_reply.
+    /// A real line of the Mac side (`Reply` in mac/Daemon/Pull.swift).
     const FULL: &[u8] = br#"{"pull":7,"v":2,"t":1000,"hz":10.0,"cpu":12.3,"tc":999,"gpu":45.7,"tg":950,"mem":61.23,"mem_lo":60.9,"mem_hi":61.46,"tm":990,"mem_total":128.0,"ok":true}"#;
 
     #[test]

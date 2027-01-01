@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Template for launchd/install.sh. It replaces the __NAME__ values with real paths. -->
+<!-- Template for launchd/install.sh. It replaces __HOME__ with the real path. -->
 <plist version="1.0">
 <dict>
     <key>Label</key>
@@ -8,33 +8,20 @@
 
     <key>ProgramArguments</key>
     <array>
-        <string>__TACH_DIR__/.venv/bin/python</string>
-        <string>__TACH_DIR__/tach-sender.py</string>
+        <string>__HOME__/Library/Application Support/Tach/tachd</string>
     </array>
-    <key>WorkingDirectory</key>
-    <string>__TACH_DIR__</string>
 
-    <!-- launchd gives a short PATH. tach-sender.py needs it to find macmon. -->
-    <key>EnvironmentVariables</key>
-    <dict>
-        <key>PATH</key>
-        <string>__MACMON_DIR__:/usr/bin:/bin:/usr/sbin:/sbin</string>
-    </dict>
-
-    <!-- Start at login. Restart only on crash, not on clean exits. -->
+    <!-- Start at login, and start again after a crash. -->
     <key>RunAtLoad</key>
     <true/>
     <key>KeepAlive</key>
-    <dict>
-        <key>SuccessfulExit</key>
-        <false/>
-    </dict>
+    <true/>
     <key>ThrottleInterval</key>
     <integer>10</integer>
 
     <key>StandardOutPath</key>
-    <string>__HOME__/Library/Logs/tach-sender.log</string>
+    <string>__HOME__/Library/Logs/tachd.log</string>
     <key>StandardErrorPath</key>
-    <string>__HOME__/Library/Logs/tach-sender.log</string>
+    <string>__HOME__/Library/Logs/tachd.log</string>
 </dict>
 </plist>

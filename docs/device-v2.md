@@ -42,12 +42,13 @@ firmware's five-pattern self-test confirmed the 400×240 geometry on the glass i
 
 ## Firmware shape
 
-`tach-sender.py` stays. It is the Mac side, it runs under launchd, and it owns three things it
-should own: `macmon`'s lifecycle, the measurement rate, and the wire format.
+`tachd` (`mac/Daemon`) is the Mac side ([ADR-0009](adr/0009-a-swift-daemon-replaces-the-python-sender.md)).
+It runs under launchd, and it owns the samples and the wire format. It replaced `tach-sender.py`
+on 2027-01-01; the parts of this brief before that date name the old script.
 
 ```
-tach-sender.py  ── one JSON line per tick over USB CDC data ──▶  device/ (Rust, no_std)
-   ~2 Hz, unchanged rate                                       frame loop ~30 Hz
+tachd  ◀── one pull per frame, one JSON line back, over USB CDC ──▶  device/ (Rust, no_std)
+                                                                 frame loop ~30 Hz
 ```
 
 Four layers inside the device:
@@ -202,9 +203,9 @@ the same `"pull":N`, so the device can tell a reply to this pull from a late rep
 one, and drop the late one.
 
 **Sources are split** ([ADR-0007](adr/0007-cpu-from-mach-ticks-macmon-stays-for-gpu-only.md)): CPU
-ticks read natively at the frame rate, memory read natively, `macmon` kept for GPU alone at about
-9 Hz. Three freshness classes share one reply, and each sample carries its own stamp — which is
-fine, because columns are spans of time.
+ticks read natively at the frame rate, memory read natively, GPU from IOReport at 10 Hz
+([ADR-0009](adr/0009-a-swift-daemon-replaces-the-python-sender.md); it was `macmon` before). Three freshness classes share one reply, and each sample carries its own
+stamp — which is fine, because columns are spans of time.
 
 `macmon` is the rate limit for GPU only. Measured on this Mac: `macmon json -i 33` gives 8.5–9.3
 lines per second, `gpu_active_ratio` changes about 6.5 times per second, `host_statistics` costs
@@ -254,6 +255,9 @@ Surprises:
 
 ### Consequence
 
+**Replaced for the GPU by [ADR-0009](adr/0009-a-swift-daemon-replaces-the-python-sender.md),
+2027-01-01:** `tachd` reads IOReport itself, and `macmon` is gone.
+
 Drop `macmon` for CPU. Read ticks natively at the frame rate. Keep the `macmon` subprocess for GPU
 only, at its own best rate (about 9 Hz), and time-place its samples like every other sample. The
 sender then holds three different freshness classes in one message and stamps each with its own
@@ -301,7 +305,7 @@ format both follow from these.
 | CPU row | One bar for each core, peak hold 600 ms, fall 30 %/s; the number is the mean (#46) | [ADR-0008](adr/0008-the-cpu-row-shows-one-bar-per-core.md) |
 | Sampling | ~8 Hz from macmon, native calls far faster, time-placed regardless | ADR-0002 |
 | Retention nudge | 1 px every 5 min, 4 diagonal positions, as one whole-layer scroll (Q39) | free on the controller |
-| Sender language | Keep Python 3 + pyserial (Q38) | measured 26.5 Hz against a 30 Hz request; Python was never the limit |
+| Sender language | ~~Keep Python 3 + pyserial (Q38)~~ Swift ([ADR-0009](adr/0009-a-swift-daemon-replaces-the-python-sender.md)) | measured 26.5 Hz against a 30 Hz request; Python was never the limit |
 | Wire keys | `pull, v, t, hz, cpu, tc, gpu, tg, mem, mem_lo, mem_hi, tm, mem_total, ok` (Q36), plus optional `cores, super` (#46) | unknown keys ignored, as v1 promises; `pull` echoes the request so a late reply is not taken for this one |
 | Issue triage | Deferred until the new device boots; PyPortal-only issues close as superseded (Q40) | avoids closing issues against hardware still in service |
 | v1 archive | CircuitPython code deleted at retirement (2026-11-20), not moved to `legacy/` (Q40) | git keeps the source; the repo root carries only v2 |
@@ -348,7 +352,7 @@ Next:
    lines, and the memory number moves up between them (`text::draw_mem_slot`). With a full
    5-minute history, draw takes about 8.5 ms per frame (3.8 ms before the memory axis), and the
    panel stays at 29–30 fps.
-7. Started: `tach-sender.py` answers each `{"pull":N}` with the Q36 keys and the same `pull` value,
+7. Done, and replaced by `tachd` on 2027-01-01 (ADR-0009): `tach-sender.py` answers each `{"pull":N}` with the Q36 keys and the same `pull` value,
    `ok: false` when macmon is stale. CPU from per-core Mach ticks, memory low/high since the last
    reply, GPU from macmon at 10 Hz while the v2 device is connected. A thread serves the v2 device
    beside the v1 push loop, so the PyPortal keeps working. Measured with the scaffold: 0.41 ms

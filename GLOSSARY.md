@@ -74,7 +74,7 @@ _Avoid_: smoothness (unqualified), fluidity
 **Freshness**:
 How often a metric's value actually changes, as opposed to how often we ask for it. A fast poll of
 a stale counter is not a fresh sample: the public GPU registry counter changes about 6 times a
-minute under load, while macmon's GPU ratio changes about 6 times a second.
+minute under load, while the GPU ratio from IOReport changes about 6 times a second.
 _Avoid_: rate (means poll rate), real-time
 
 **Retention nudge**:
@@ -133,5 +133,6 @@ _Avoid_: prototype (used for throwaway code, not hardware)
 6. [ADR-0006](adr/0006-the-device-pulls-one-sample-per-frame.md) — The device pulls one sample per frame
 7. [ADR-0007](adr/0007-cpu-from-mach-ticks-macmon-stays-for-gpu-only.md) — CPU from Mach ticks, macmon stays for GPU only
 8. [ADR-0008](adr/0008-the-cpu-row-shows-one-bar-per-core.md) — The CPU row shows one bar per core
+9. [ADR-0009](adr/0009-a-swift-daemon-replaces-the-python-sender.md) — A Swift daemon replaces the Python sender
 
 Working brief and open questions: [docs/device-v2.md](device-v2.md).

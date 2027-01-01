@@ -1,6 +1,6 @@
 //! Tach device firmware, milestone 1: bring up the SHARP scaffold, prove the geometry, and chart
 //! the Mac. Each frame redraws the curves from the chart model at Mac time, then pulls one reply
-//! from tach-sender.py and reads it into the model (ADR-0002, ADR-0006).
+//! from tachd and reads it into the model (ADR-0002, ADR-0006).
 //!
 //! Wiring: device/WIRING.md. Pins: SPI0 SCK GP18, MOSI GP19, MISO GP16, CS GP17 (GPIO, active
 //! low), RST GP15. GP20/GP21 stay free for SWD.

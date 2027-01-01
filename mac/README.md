@@ -1,12 +1,13 @@
 # Tach for Mac
 
-The Tach display in a window: core bars, GPU and memory, live, at any window size. It has no
-Python service and does not need `macmon`. The app reads the same sources by itself, so it also
-works on a Mac with no Tach device.
+The Tach display in a window: core bars, GPU and memory, live, at any window size. The app
+reads the data by itself, so it also works on a Mac with no Tach device. `tachd`, the daemon for the
+device, is in `Daemon/` and uses the same samplers; see the [main README](../README.md).
 
 ```sh
 make install   # build, and copy Tach.app to /Applications (quit Tach first)
 make app       # build only
+make daemon    # build tachd (launchd/install.sh installs it)
 make test
 ```
 

@@ -46,7 +46,7 @@ pub const GAP_MS: u64 = 1500;
 /// * When no reply came for this long, there is no Mac time to draw at, and the panel blanks
 ///   instead of freezing (ADR-0005, ADR-0006).
 ///
-/// 5 s, to match macmon's limit in tach-sender.py (`MACMON_STALE_S`), so the two live limits
+/// 5 s, to match the GPU limit in tachd (`gpuStaleMs`), so the two live limits
 /// say one thing (issue #27). v1 used the same 5 s as `STALE_NS`; v1 is retired.
 pub const STALE_MS: u64 = 5000;
 
@@ -1082,7 +1082,7 @@ mod tests {
 
     #[test]
     fn a_repeated_stamp_does_not_keep_a_row_fresh() {
-        // The Mac sends GPU in every reply, with the stamp macmon gave it. When macmon stops, the
+        // The Mac sends GPU in every reply, with the stamp of its read. When IOReport stops, the
         // stamp stops too, and the row must go stale while replies still come in.
         let mut s = Fast::new();
         s.add(10_000, 50.0, 50.0, 50.0);

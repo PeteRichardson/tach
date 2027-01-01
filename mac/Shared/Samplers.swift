@@ -1,9 +1,8 @@
 import Foundation
 import IOKit
 
-// The same sources as tach-sender.py, read in this process: CPU from the per-core Mach ticks
-// (ADR-0007), memory from host_statistics64, and GPU from IOReport, the private library that
-// macmon reads.
+// The data sources of the app and of tachd (ADR-0009): CPU from the per-core Mach ticks (ADR-0007),
+// memory from host_statistics64, and GPU from IOReport, the private library that macmon also reads.
 
 /// CPU busy percent between two reads: busy / (busy + idle), as in Activity Monitor.
 struct CPUSampler {

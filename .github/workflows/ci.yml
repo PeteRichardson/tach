@@ -1,20 +1,13 @@
 # CI on pull requests and on merges to main. Feature branches without an open
 # PR are covered when the PR opens.
 #
-# pytest runs on macos-latest: tach-sender.py is a macOS tool (libSystem
-# host_statistics64, macmon), and tests/test_memory.py::test_live_used_gb_
-# is_within_total exercises the real ctypes path against the kernel. That
-# test skips itself off macOS, but the rest of the suite only proves what it
-# claims when it runs on the platform the product runs on. Ruff is
-# platform-independent and bills 10x on macOS, so it gets its own Linux job.
+# The Mac code (tachd and Tach.app) is tested on a Mac, against the real kernel
+# calls. CI has no signing certificate, so that job does not sign the tests.
 #
-# The firmware tests run on Linux too: device/host-tests compiles the pure
+# The firmware tests run on Linux: device/host-tests compiles the pure
 # firmware modules (wire, chart, framebuf, layout, ops) for the host, so they
 # need neither the RP2350 target nor a Mac. Run from the repository root, so
 # device/.cargo/config.toml does not force the thumb target.
-#
-# setup-uv publishes no major tags from v8 on, and its maintainers ask for a
-# pin to a commit; the comment gives the release. Both actions run on Node 24.
 name: CI
 
 on:
@@ -23,44 +16,19 @@ on:
   pull_request:
 
 jobs:
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-
-      - name: Install dependencies
-        run: uv sync
-
-      - name: Ruff
-        run: uv run ruff check
-
-  test:
+  mac:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
 
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - name: Install XcodeGen
+        run: brew install xcodegen
 
-      - name: Install dependencies
-        run: uv sync
+      - name: Build tachd
+        run: make -C mac daemon
 
-      - name: Pytest
-        run: uv run pytest
-
-  # Ruff checks syntax against requires-python, but a newer library call
-  # (zip(strict=) on 3.9) fails only at run time. So the suite also runs
-  # on the floor, read from the pin. Linux: the macOS-only test skips.
-  floor:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
-
-      - name: Pytest on the oldest supported Python
-        run: uv run --python "$(sed -n 's/^requires-python = ">=\(.*\)"/\1/p' pyproject.toml)" pytest
+      - name: Swift tests
+        run: make -C mac test XCODEFLAGS="CODE_SIGNING_ALLOWED=NO"
 
   firmware:
     runs-on: ubuntu-latest

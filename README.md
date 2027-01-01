@@ -34,8 +34,9 @@ replacement are in
 | Path | Where it runs | What it does |
 |---|---|---|
 | `device/` | Pico 2 | Rust firmware. Asks the Mac for one sample each frame and draws the display. |
-| `tach-sender.py` | Mac | Reads CPU, GPU and memory data, and answers each request from the device. |
-| `launchd/` | Mac | Starts `tach-sender.py` when you log in. |
+| `mac/Daemon/` | Mac | `tachd`, a small Swift daemon. Reads CPU, GPU and memory data, and answers each request from the device. |
+| `mac/App/` | Mac | [Tach.app](mac/README.md): the same display in a window. It does not need the device. |
+| `launchd/` | Mac | Builds and installs `tachd`, and starts it when you log in. |
 | `fonts/` | Mac (build) | The fonts, as BDF files. The firmware build bakes them into the image. |
 
 ## Hardware
@@ -53,12 +54,10 @@ The wiring, the checks before power and the SPI limits are in
 
 ## Requirements
 
-- A Mac with Apple Silicon. The script uses `macmon` for the GPU, which does
-  not work on Intel Macs.
-- [Homebrew](https://brew.sh) and [uv](https://docs.astral.sh/uv/).
-- Python 3.11 or later. You do not have to install it: `uv sync` gets the
-  version in `.python-version`. The `python3` from Apple's command line
-  tools is 3.9, which is too old.
+- A Mac with Apple Silicon and macOS 15 or later. On an Intel Mac the GPU row
+  shows "--".
+- The Xcode command line tools: `xcode-select --install`.
+- To flash the device: `probe-rs`, from [Homebrew](https://brew.sh).
 - [rustup](https://rustup.rs). Do not also install Homebrew's `rust`: its
   `cargo` hides rustup's and has no embedded targets.
 
@@ -67,11 +66,24 @@ The wiring, the checks before power and the SPI limits are in
 ```sh
 git clone https://github.com/PeteRichardson/tach.git
 cd tach
-brew install macmon probe-rs-tools
-uv sync
+launchd/install.sh
 ```
 
-`uv sync` makes `.venv` with `pyserial`. The script does not need `sudo`.
+This builds `tachd`, copies it to `~/Library/Application Support/Tach`, and
+starts it now and at each login. It does not need `sudo`.
+
+`tachd` waits until macOS reports a USB device with the product name "tach
+device". It then connects, and takes samples only while the device is
+connected. Without a device it does no work.
+
+```sh
+launchd/install.sh             # build, install (or reinstall) and start
+launchd/install.sh status      # show whether the agent runs
+launchd/install.sh uninstall   # stop and remove the agent and tachd
+```
+
+Run `install.sh` again after you change the code. The log is in
+`~/Library/Logs/tachd.log`.
 
 ## Flash the device
 
@@ -79,6 +91,7 @@ Connect the debug probe to the Pico 2 (SWDIO GP20, SWCLK GP21, GND), and
 connect the Pico 2 USB port to the Mac. Then:
 
 ```sh
+brew install probe-rs-tools
 cd device
 cargo run --release
 ```
@@ -88,53 +101,30 @@ time. `cargo run` flashes the image with `probe-rs` and then shows the device
 log. The log line `fps ...` gives the frame rate and the draw time each second.
 Push Ctrl-C to stop the log. The device continues to run.
 
-## Run
-
-```sh
-uv run tach-sender.py
-```
-
-The script finds the device on USB by its product name, "tach device". If the
-device disconnects, the script waits and connects again. Push Ctrl-C to stop
-it.
-
-| Option | What it does |
-|---|---|
-| `--stdout` | Print the data lines. Do not use USB. |
-
-## Start at login
-
-A `launchd` agent starts `tach-sender.py` when you log in. If the script
-stops, launchd starts it again after 10 seconds.
-
-```sh
-launchd/install.sh             # install (or reinstall) and start the agent
-launchd/install.sh status      # show whether the agent runs
-launchd/install.sh uninstall   # stop and remove the agent
-```
-
-The script uses the Python in `.venv`, so run `uv sync` first. Run
-`install.sh` again if you move the project folder or reinstall macmon. The log
-is in `~/Library/Logs/tach-sender.log`.
-
-When the agent runs, do not also start `uv run tach-sender.py`. Only one
-program can use the device.
-
 ## Development
 
 Run these for every change:
 
 ```sh
 cargo test --manifest-path device/host-tests/Cargo.toml   # firmware tests, on the Mac
-uv run pytest                                             # tach-sender.py tests
-uv run ruff check                                         # Python lint
+make -C mac test                                          # tachd and Tach.app tests
+```
+
+The Mac tests need Xcode and XcodeGen (`brew install xcodegen`).
+
+To run a new `tachd` by hand, stop the agent first, because only one program
+can use the device:
+
+```sh
+launchd/install.sh uninstall
+make -C mac daemon && mac/build/tachd      # Ctrl-C stops it
 ```
 
 Run the firmware tests from the repository root, so that
 `device/.cargo/config.toml` does not force the RP2350 target. The tests need
 no device attached.
 
-GitHub Actions runs all three on every pull request and on every merge to
+GitHub Actions runs both on every pull request and on every merge to
 `main` (`.github/workflows/ci.yml`).
 
 The bring-up log, with the measurements and the problems found on the
@@ -146,11 +136,11 @@ the SPI link.
 
 | Problem | What to do |
 |---|---|
-| A row shows "--". | That row got no new data for 5 seconds. If only GPU shows "--", macmon stopped. If all rows do, make sure that `tach-sender.py` runs. |
-| The charts are blank. | The device got no reply from the Mac for 5 seconds. Make sure that `tach-sender.py` runs, and that no other program uses the device port. |
+| A row shows "--". | That row got no new data for 5 seconds. If only GPU shows "--", macOS gives no GPU data (IOReport). If all rows do, make sure that `tachd` runs: `launchd/install.sh status`. |
+| The charts are blank. | The device got no reply from the Mac for 5 seconds. Make sure that `tachd` runs, and look in its log: another program can have the device port. |
 | The panel stays dark. | Look at the FPC ribbon direction in [device/WIRING.md](device/WIRING.md), "Checks before power". |
 | Random shapes on the panel. | SPI writes are lost. Look at the SPI settings in [device/WIRING.md](device/WIRING.md). |
-| The MEM chart does not show the full size of a model. | The LLM runtime maps the model file into memory (mmap). macOS counts those file-backed pages in `external_page_count`, and `tach-sender.py` follows Activity Monitor in excluding them from "Memory Used". See [docs/device-v2.md](docs/device-v2.md), "Mac-side sources". |
+| The MEM chart does not show the full size of a model. | The LLM runtime maps the model file into memory (mmap). macOS counts those file-backed pages in `external_page_count`, and `tachd` follows Activity Monitor in excluding them from "Memory Used". See [docs/device-v2.md](docs/device-v2.md), "Mac-side sources". |
 
 ## License
 

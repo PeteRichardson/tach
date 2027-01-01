@@ -1,5 +1,8 @@
 # CPU comes from Mach ticks; macmon stays for GPU only
 
+**The GPU part is replaced by [ADR-0009](0009-a-swift-daemon-replaces-the-python-sender.md),
+2027-01-01.** `tachd` reads IOReport itself. The CPU part stays.
+
 The sender reads CPU usage natively from the Mach tick counters at the frame rate and
 keeps the `macmon` subprocess for the GPU number alone. CPU therefore means
 `busy / (busy + idle)` across all cores — the definition Activity Monitor uses — instead of
