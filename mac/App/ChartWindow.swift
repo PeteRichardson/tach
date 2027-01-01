@@ -57,10 +57,10 @@ class ChartWindow: NSPanel {
     /// to a different monitor. `mouseDown` is too late: it does not get the press that activates
     /// the app.
     override func sendEvent(_ event: NSEvent) {
+        // Look before `super`, which can resize the window: the point is for the size at the press.
+        let drags = event.type == .leftMouseDown && !isResizeArea(event.locationInWindow)
         super.sendEvent(event)
-        if event.type == .leftMouseDown, !isResizeArea(event.locationInWindow) {
-            performDrag(with: event)
-        }
+        if drags { performDrag(with: event) }
     }
 
     /// The points that must not start a drag, because macOS resizes the window from them: 3 points
