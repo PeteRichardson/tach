@@ -70,10 +70,15 @@ import Testing
         window.alphaValue = 0
         window.orderFrontRegardless()  // a window that is not on the screen gets no mouse events
         defer { window.close() }
-        let press = try #require(NSEvent.mouseEvent(
-            with: .leftMouseDown, location: point, modifierFlags: [], timestamp: 0,
-            windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
-        window.sendEvent(press)
+        func click(_ type: NSEvent.EventType) throws -> NSEvent {
+            try #require(NSEvent.mouseEvent(
+                with: type, location: point, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        }
+        // In the title bar, macOS can wait for the next mouse event after the press. Without a
+        // mouse, as in CI, that wait has no end.
+        NSApplication.shared.postEvent(try click(.leftMouseUp), atStart: false)
+        window.sendEvent(try click(.leftMouseDown))
         #expect(window.drags == drags)
         #expect(!window.isMovable)  // the drag of macOS loses the cursor between two monitors
     }
