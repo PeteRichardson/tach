@@ -18,6 +18,7 @@ on:
 jobs:
   mac:
     runs-on: macos-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -28,7 +29,14 @@ jobs:
         run: make -C mac daemon
 
       - name: Swift tests
-        run: make -C mac test XCODEFLAGS="CODE_SIGNING_ALLOWED=NO"
+        timeout-minutes: 5
+        run: make -C mac test QUIET= XCODEFLAGS="CODE_SIGNING_ALLOWED=NO"
+
+      - name: Show where the tests hang
+        if: failure() || cancelled()
+        run: |
+          ps -axo pid,etime,command | grep -iE 'xctest|xcodebuild|Tach' | grep -v grep || true
+          for pid in $(pgrep xctest); do sudo sample "$pid" 2 -mayDie || true; done
 
   firmware:
     runs-on: ubuntu-latest

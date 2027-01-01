@@ -1,7 +1,8 @@
 # Tach.app, the live display in a window, and tachd, which sends the data to the USB device.
 APP        := build/DerivedData/Build/Products/Release/Tach.app
 INSTALLED  := /Applications/Tach.app
-XCODEBUILD := xcodebuild -quiet -project Tach.xcodeproj -scheme Tach -derivedDataPath build/DerivedData
+QUIET      := -quiet
+XCODEBUILD := xcodebuild $(QUIET) -project Tach.xcodeproj -scheme Tach -derivedDataPath build/DerivedData
 
 .PHONY: app daemon test install project icon clean
 
